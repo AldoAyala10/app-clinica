@@ -25,8 +25,15 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  AdminState createState({UserRole role = UserRole.admin}) {
-    final state = AdminState(role: role, staffName: 'Laura Admin');
+  AdminState createState({
+    UserRole role = UserRole.admin,
+    AppointmentDelayNotifier? delayNotifier,
+  }) {
+    final state = AdminState(
+      role: role,
+      staffName: 'Laura Admin',
+      delayNotifier: delayNotifier,
+    );
     addTearDown(state.dispose);
     return state;
   }
@@ -42,8 +49,9 @@ void main() {
   group('AdminState (US03 pacientes)', () {
     setUp(() => setUpFirebase(signedInUid: adminUid));
 
-    testWidgets('alta, edición, baja y reactivación de un paciente',
-        (tester) async {
+    testWidgets('alta, edición, baja y reactivación de un paciente', (
+      tester,
+    ) async {
       final state = createState();
       await tester.pumpAndSettle();
 
@@ -75,8 +83,10 @@ void main() {
 
     test('solo el administrador gestiona pacientes', () {
       expect(createState().canManagePatients, isTrue);
-      expect(createState(role: UserRole.receptionist).canManagePatients,
-          isFalse);
+      expect(
+        createState(role: UserRole.receptionist).canManagePatients,
+        isFalse,
+      );
     });
   });
 
@@ -206,26 +216,36 @@ void main() {
       expect(find.text('Escribe tu correo y contraseña.'), findsOneWidget);
     });
 
-    testWidgets('una cuenta de paciente no puede entrar al panel',
-        (tester) async {
+    testWidgets('una cuenta de paciente no puede entrar al panel', (
+      tester,
+    ) async {
       final auth = await setUpFirebase(loginUid: patientUid);
       await tester.pumpWidget(const MaterialApp(home: AdminLoginScreen()));
-      await tester.enterText(find.byType(TextFormField).at(0), 'paciente@test.com');
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'paciente@test.com',
+      );
       await tester.enterText(find.byType(TextFormField).at(1), 'paciente123');
       await tester.tap(find.text('Entrar al panel'));
       await tester.pumpAndSettle();
-      expect(find.text('Esta cuenta no tiene acceso al panel administrativo.'),
-          findsOneWidget);
+      expect(
+        find.text('Esta cuenta no tiene acceso al panel administrativo.'),
+        findsOneWidget,
+      );
       expect(auth.currentUser, isNull);
     });
 
-    testWidgets('el administrador entra y ve Pacientes y Citas',
-        (tester) async {
+    testWidgets('el administrador entra y ve Pacientes y Citas', (
+      tester,
+    ) async {
       useDesktopSize(tester);
       await setUpFirebase(loginUid: adminUid);
       await tester.pumpWidget(const AdminApp());
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).at(0), 'admin@test.com');
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'admin@test.com',
+      );
       await tester.enterText(find.byType(TextFormField).at(1), 'admin123');
       await tester.tap(find.text('Entrar al panel'));
       await tester.pumpAndSettle();
@@ -266,8 +286,9 @@ void main() {
       expect(find.text('Control de turnos'), findsOneWidget);
     });
 
-    testWidgets('una sesión de paciente abierta ve "sin acceso"',
-        (tester) async {
+    testWidgets('una sesión de paciente abierta ve "sin acceso"', (
+      tester,
+    ) async {
       await setUpFirebase(signedInUid: patientUid);
       await tester.pumpWidget(const AdminApp());
       await tester.pumpAndSettle();
@@ -284,10 +305,13 @@ void main() {
     testWidgets('da de alta un paciente desde el formulario', (tester) async {
       useDesktopSize(tester);
       final state = createState();
-      await pumpPage(tester, ListenableBuilder(
-        listenable: state,
-        builder: (_, _) => PatientsPage(state: state),
-      ));
+      await pumpPage(
+        tester,
+        ListenableBuilder(
+          listenable: state,
+          builder: (_, _) => PatientsPage(state: state),
+        ),
+      );
       expect(find.byKey(const Key('patients_empty')), findsOneWidget);
 
       await tester.tap(find.text('Nuevo paciente'));
@@ -301,13 +325,21 @@ void main() {
       expect(find.text('Escribe un correo válido.'), findsOneWidget);
 
       await tester.enterText(
-          find.byKey(const Key('patient_form_name')), 'Valeria Ramos');
+        find.byKey(const Key('patient_form_name')),
+        'Valeria Ramos',
+      );
       await tester.enterText(
-          find.byKey(const Key('patient_form_phone')), '442 789 0123');
+        find.byKey(const Key('patient_form_phone')),
+        '442 789 0123',
+      );
       await tester.enterText(
-          find.byKey(const Key('patient_form_email')), 'valeria@test.com');
+        find.byKey(const Key('patient_form_email')),
+        'valeria@test.com',
+      );
       await tester.enterText(
-          find.byKey(const Key('patient_form_alerts')), 'Diabetes, Hipertensión');
+        find.byKey(const Key('patient_form_alerts')),
+        'Diabetes, Hipertensión',
+      );
       await tester.tap(find.byKey(const Key('patient_form_save')));
       await tester.pumpAndSettle();
 
@@ -320,19 +352,30 @@ void main() {
       useDesktopSize(tester);
       final state = createState();
       await state.createPatient(
-          name: 'Gabriel Silva', phone: '4426789012', email: 'gabriel@test.com');
+        name: 'Gabriel Silva',
+        phone: '4426789012',
+        email: 'gabriel@test.com',
+      );
       final otherId = await state.createPatient(
-          name: 'Elena Torres', phone: '4425678901', email: 'elena@test.com');
-      await pumpPage(tester, ListenableBuilder(
-        listenable: state,
-        builder: (_, _) => PatientsPage(state: state),
-      ));
+        name: 'Elena Torres',
+        phone: '4425678901',
+        email: 'elena@test.com',
+      );
+      await pumpPage(
+        tester,
+        ListenableBuilder(
+          listenable: state,
+          builder: (_, _) => PatientsPage(state: state),
+        ),
+      );
       expect(find.text('Gabriel Silva'), findsOneWidget);
       expect(find.text('Elena Torres'), findsOneWidget);
 
       // Buscar por el contenido del QR del carnet.
-      await tester.enterText(find.byKey(const Key('patients_search')),
-          'clinica-dental:paciente:$otherId');
+      await tester.enterText(
+        find.byKey(const Key('patients_search')),
+        'clinica-dental:paciente:$otherId',
+      );
       await tester.pumpAndSettle();
       expect(find.text('Gabriel Silva'), findsNothing);
       expect(find.text('Elena Torres'), findsOneWidget);
@@ -348,7 +391,9 @@ void main() {
       await tester.tap(find.byTooltip('Editar'));
       await tester.pumpAndSettle();
       await tester.enterText(
-          find.byKey(const Key('patient_form_treatment')), 'Implante');
+        find.byKey(const Key('patient_form_treatment')),
+        'Implante',
+      );
       await tester.tap(find.text('Guardar cambios'));
       await tester.pumpAndSettle();
       expect(state.patientById(otherId)!.treatment, 'Implante');
@@ -377,11 +422,17 @@ void main() {
       useDesktopSize(tester);
       final state = createState(role: UserRole.receptionist);
       await state.createPatient(
-          name: 'Fernanda Mendoza', phone: '4424567890', email: 'fer@test.com');
-      await pumpPage(tester, ListenableBuilder(
-        listenable: state,
-        builder: (_, _) => AppointmentsPage(state: state),
-      ));
+        name: 'Fernanda Mendoza',
+        phone: '4424567890',
+        email: 'fer@test.com',
+      );
+      await pumpPage(
+        tester,
+        ListenableBuilder(
+          listenable: state,
+          builder: (_, _) => AppointmentsPage(state: state),
+        ),
+      );
       return state;
     }
 
@@ -390,7 +441,9 @@ void main() {
       final doctor = kClinicDoctors.first;
       await db
           .collection('slots')
-          .doc(FirebaseClinicRepository.slotId(doctor.id, tomorrow(), '09:00 AM'))
+          .doc(
+            FirebaseClinicRepository.slotId(doctor.id, tomorrow(), '09:00 AM'),
+          )
           .set({'patientId': 'otro'});
       expect(find.byKey(const Key('appointments_empty')), findsOneWidget);
 
@@ -413,7 +466,9 @@ void main() {
 
       // El horario ocupado aparece marcado y deshabilitado.
       expect(find.text('09:00 AM · ocupado'), findsOneWidget);
-      final busy = tester.widget<ChoiceChip>(find.byKey(const Key('slot_09:00 AM')));
+      final busy = tester.widget<ChoiceChip>(
+        find.byKey(const Key('slot_09:00 AM')),
+      );
       expect(busy.onSelected, isNull);
 
       await tester.tap(find.byKey(const Key('slot_10:30 AM')));
@@ -448,11 +503,15 @@ void main() {
 
       // Búsqueda sin resultados.
       await tester.enterText(
-          find.byKey(const Key('appointments_search')), 'zzz');
+        find.byKey(const Key('appointments_search')),
+        'zzz',
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('appointments_empty')), findsOneWidget);
       await tester.enterText(
-          find.byKey(const Key('appointments_search')), 'fernanda');
+        find.byKey(const Key('appointments_search')),
+        'fernanda',
+      );
       await tester.pumpAndSettle();
 
       // Modificar: cambiar el horario.
@@ -477,7 +536,8 @@ void main() {
       expect(state.appointments.single.status, AppointmentStatus.cancelada);
       expect(find.byTooltip('Modificar'), findsOneWidget);
       final edit = tester.widget<IconButton>(
-          find.widgetWithIcon(IconButton, Icons.edit_calendar_outlined));
+        find.widgetWithIcon(IconButton, Icons.edit_calendar_outlined),
+      );
       expect(edit.onPressed, isNull);
     });
 
@@ -496,6 +556,46 @@ void main() {
       await tester.tap(find.byTooltip('Confirmar'));
       await tester.pumpAndSettle();
       expect(state.appointments.single.status, AppointmentStatus.confirmada);
+    });
+
+    testWidgets('notifica retraso solo después de elegir odontólogo', (
+      tester,
+    ) async {
+      useDesktopSize(tester);
+      final notifiedDoctorIds = <String>[];
+      final state = createState(
+        role: UserRole.receptionist,
+        delayNotifier: (doctorId) async {
+          notifiedDoctorIds.add(doctorId);
+          return const AppointmentDelayResult(
+            notifiedPatients: 2,
+            affectedPatients: 2,
+            alreadyNotified: false,
+          );
+        },
+      );
+      await pumpPage(
+        tester,
+        ListenableBuilder(
+          listenable: state,
+          builder: (_, _) => AppointmentsPage(state: state),
+        ),
+      );
+
+      final notifyButton = tester.widget<FilledButton>(
+        find.byKey(const Key('appointments_notify_delay')),
+      );
+      expect(notifyButton.onPressed, isNull);
+
+      await tester.tap(find.byKey(const Key('appointments_doctor_filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dra. Sofía Vega').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('appointments_notify_delay')));
+      await tester.pumpAndSettle();
+
+      expect(notifiedDoctorIds, ['d2']);
+      expect(find.textContaining('Aviso enviado a 2 de 2'), findsOneWidget);
     });
   });
 }

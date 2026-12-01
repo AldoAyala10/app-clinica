@@ -228,6 +228,29 @@ class _QueuePageState extends State<QueuePage> {
         );
       }, successMessage: 'Llegada registrada: ${appointment.patientName}.');
 
+  Future<void> _notifyDelay() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final result = await widget.state.notifyAppointmentDelay(_doctor.id);
+      final message = result.alreadyNotified
+          ? 'El aviso de retraso ya se envió hoy a '
+                '${result.notifiedPatients} paciente(s).'
+          : result.affectedPatients == 0
+          ? 'No hay citas pendientes para este odontólogo el día de hoy.'
+          : result.notifiedPatients == 0
+          ? 'Hay ${result.affectedPatients} paciente(s) con cita hoy, pero '
+                'ninguno tiene notificaciones push activas.'
+          : 'Aviso enviado a ${result.notifiedPatients} de '
+                '${result.affectedPatients} paciente(s) con cita hoy.';
+      _showMessage(message);
+    } catch (error) {
+      _showMessage('No se pudo notificar el retraso: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final waiting = _waitingTickets;
@@ -289,6 +312,12 @@ class _QueuePageState extends State<QueuePage> {
                         _listen();
                       },
               ),
+            ),
+            FilledButton.icon(
+              key: const Key('queue_notify_delay'),
+              onPressed: _saving ? null : _notifyDelay,
+              icon: const Icon(Icons.notifications_active_outlined),
+              label: const Text('Notificar retraso'),
             ),
             if (_board != null)
               _LiveBadge(

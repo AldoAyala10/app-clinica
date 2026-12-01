@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../models/appointment.dart';
@@ -20,7 +21,9 @@ class AdminState extends ChangeNotifier {
     required this.staffName,
     String? doctorId,
     String? firebaseProjectId,
+    AppointmentDelayNotifier? delayNotifier,
   }) : _firebaseProjectId = firebaseProjectId,
+       _delayNotifier = delayNotifier,
        _repository = FirebaseClinicRepository(AuthService.instance.db) {
     preferredDoctorId =
         doctorId ??
@@ -52,6 +55,7 @@ class AdminState extends ChangeNotifier {
   final UserRole role;
   final String staffName;
   final String? _firebaseProjectId;
+  final AppointmentDelayNotifier? _delayNotifier;
   final FirebaseClinicRepository _repository;
   final List<StreamSubscription> _subs = [];
 
@@ -208,6 +212,25 @@ class AdminState extends ChangeNotifier {
   Future<void> cancelAppointment(Appointment appointment) => _repository
       .updateAppointmentStatus(appointment.id, AppointmentStatus.cancelada);
 
+  Future<AppointmentDelayResult> notifyAppointmentDelay(String doctorId) async {
+    final delayNotifier = _delayNotifier;
+    if (delayNotifier != null) return delayNotifier(doctorId);
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('notifyAppointmentDelay');
+    final result = await callable.call({'doctorId': doctorId});
+    final data = result.data;
+    if (data is! Map ||
+        data['notifiedPatients'] is! num ||
+        data['affectedPatients'] is! num) {
+      throw StateError('La respuesta del aviso de retraso no es válida.');
+    }
+    return AppointmentDelayResult(
+      notifiedPatients: (data['notifiedPatients'] as num).toInt(),
+      affectedPatients: (data['affectedPatients'] as num).toInt(),
+      alreadyNotified: data['alreadyNotified'] == true,
+    );
+  }
+
   @override
   void dispose() {
     for (final sub in _subs) {
@@ -215,4 +238,20 @@ class AdminState extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+typedef AppointmentDelayNotifier = Future<AppointmentDelayResult> Function(
+  String doctorId,
+);
+
+class AppointmentDelayResult {
+  const AppointmentDelayResult({
+    required this.notifiedPatients,
+    required this.affectedPatients,
+    required this.alreadyNotified,
+  });
+
+  final int notifiedPatients;
+  final int affectedPatients;
+  final bool alreadyNotified;
 }

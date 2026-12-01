@@ -121,6 +121,41 @@ void main() {
     expect((await db.collection('slots').doc(slotId).get()).exists, isFalse);
   });
 
+  testWidgets('una cita próxima permite agregar evento a Google Calendar',
+      (tester) async {
+    final state = AppState(role: UserRole.patient);
+    addTearDown(state.dispose);
+    final date = DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 2));
+    await state.bookAppointment(
+      doctor: state.doctors.first,
+      specialty: 'Limpieza',
+      date: date,
+      time: '09:00 AM',
+      notes: 'Revisión general',
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: AnimatedBuilder(
+        animation: state,
+        builder: (context, _) => PatientAppointmentsTab(
+          state: state,
+          onBookNew: () {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(AppointmentCard));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Añadir a Google Calendar'), findsOneWidget);
+    expect(
+      tester.widget<OutlinedButton>(
+        find.byKey(const Key('google_calendar_action')),
+      ).onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('HU-11: el perfil muestra las citas pasadas como completadas',
       (tester) async {
     final yesterday = DateUtils.dateOnly(DateTime.now())

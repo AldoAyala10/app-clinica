@@ -12,7 +12,20 @@
           "package_name": "com.labstock.app_clinica"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "597748077212-3ndpcleophoi9ls4umkj7eg933vg697d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.labstock.app_clinica",
+            "certificate_hash": "29293DB507AAAB8D3D84D36FF74DBEEB45C27C80"
+          }
+        },
+        {
+          "client_id": "597748077212-qi5dnmbu4vgskksf21hmanfu22ip06hd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBsGSd5N5N5u0hSW59-0CLqzYeHHCLCGao"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "597748077212-qi5dnmbu4vgskksf21hmanfu22ip06hd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

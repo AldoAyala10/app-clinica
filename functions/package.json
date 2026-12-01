@@ -1,13 +1,13 @@
 {
   "name": "app-clinica-functions",
   "private": true,
-  "description": "Cloud Functions for the clinic queue and push alerts",
+  "description": "Cloud Functions for appointment and queue notifications",
   "main": "index.js",
   "engines": {
     "node": "24"
   },
   "scripts": {
-    "test": "node test/queue_logic.test.js"
+    "test": "node test/*.test.js"
   },
   "dependencies": {
     "@google-cloud/firestore": "^9.1.0",

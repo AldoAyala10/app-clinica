@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -24,6 +25,7 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
   AppointmentRange _range = AppointmentRange.upcoming;
   AppointmentStatus? _status;
   String? _doctorId;
+  bool _notifyingDelay = false;
 
   List<Appointment> get _visibleAppointments {
     final today = DateUtils.dateOnly(DateTime.now());
@@ -64,10 +66,8 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AppointmentFormDialog(
-        state: widget.state,
-        appointment: appointment,
-      ),
+      builder: (_) =>
+          AppointmentFormDialog(state: widget.state, appointment: appointment),
     );
     if (saved == true) {
       _showMessage(appointment == null ? 'Cita agendada.' : 'Cita modificada.');
@@ -114,6 +114,35 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     }
   }
 
+  Future<void> _notifyDelay() async {
+    final doctorId = _doctorId;
+    if (doctorId == null || _notifyingDelay) return;
+    setState(() => _notifyingDelay = true);
+    try {
+      final result = await widget.state.notifyAppointmentDelay(doctorId);
+      final message = result.alreadyNotified
+          ? 'El aviso de retraso ya se envió hoy a '
+                '${result.notifiedPatients} paciente(s).'
+          : result.affectedPatients == 0
+          ? 'No hay citas pendientes para este odontólogo el día de hoy.'
+          : result.notifiedPatients == 0
+          ? 'Hay ${result.affectedPatients} paciente(s) con cita hoy, pero '
+                'ninguno tiene notificaciones push activas.'
+          : 'Aviso enviado a ${result.notifiedPatients} de '
+                '${result.affectedPatients} paciente(s) con cita hoy.';
+      _showMessage(message);
+    } on FirebaseFunctionsException catch (error) {
+      _showMessage(
+        'No se pudo notificar el retraso: ${error.message ?? error.code}.',
+        error: true,
+      );
+    } catch (error) {
+      _showMessage('No se pudo notificar el retraso: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _notifyingDelay = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -127,7 +156,8 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
       children: [
         AdminPageHeader(
           title: 'Citas',
-          subtitle: '${state.appointments.length} en total · '
+          subtitle:
+              '${state.appointments.length} en total · '
               '$pending pendientes de confirmar',
           actionLabel: 'Nueva cita',
           actionIcon: Icons.add_rounded,
@@ -154,11 +184,21 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
             SegmentedButton<AppointmentRange>(
               segments: const [
                 ButtonSegment(
-                    value: AppointmentRange.upcoming, label: Text('Próximas')),
-                ButtonSegment(value: AppointmentRange.today, label: Text('Hoy')),
+                  value: AppointmentRange.upcoming,
+                  label: Text('Próximas'),
+                ),
                 ButtonSegment(
-                    value: AppointmentRange.past, label: Text('Pasadas')),
-                ButtonSegment(value: AppointmentRange.all, label: Text('Todas')),
+                  value: AppointmentRange.today,
+                  label: Text('Hoy'),
+                ),
+                ButtonSegment(
+                  value: AppointmentRange.past,
+                  label: Text('Pasadas'),
+                ),
+                ButtonSegment(
+                  value: AppointmentRange.all,
+                  label: Text('Todas'),
+                ),
               ],
               selected: {_range},
               onSelectionChanged: (s) => setState(() => _range = s.first),
@@ -193,6 +233,22 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
                     DropdownMenuItem(value: d.id, child: Text(d.name)),
                 ],
                 onChanged: (id) => setState(() => _doctorId = id),
+              ),
+            ),
+            FilledButton.icon(
+              key: const Key('appointments_notify_delay'),
+              onPressed: _doctorId == null || _notifyingDelay
+                  ? null
+                  : _notifyDelay,
+              icon: _notifyingDelay
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.notifications_active_outlined),
+              label: Text(
+                _notifyingDelay ? 'Enviando aviso…' : 'Notificar retraso',
               ),
             ),
           ],
@@ -256,42 +312,55 @@ class _AppointmentsSource extends DataTableSource {
   DataRow? getRow(int index) {
     if (index >= appointments.length) return null;
     final a = appointments[index];
-    final open = a.status == AppointmentStatus.pendiente ||
+    final open =
+        a.status == AppointmentStatus.pendiente ||
         a.status == AppointmentStatus.confirmada;
     return DataRow.byIndex(
       index: index,
       cells: [
         DataCell(Text(_dateFormat.format(a.date))),
         DataCell(Text(a.time)),
-        DataCell(Text(a.patientName,
-            style: const TextStyle(fontWeight: FontWeight.w600))),
+        DataCell(
+          Text(
+            a.patientName,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
         DataCell(Text(a.doctorName)),
         DataCell(Text(a.office.isEmpty ? '—' : a.office)),
         DataCell(Text(a.specialty)),
         DataCell(StatusChip(label: a.status.label, color: a.status.color)),
-        DataCell(Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (a.status == AppointmentStatus.pendiente)
+        DataCell(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (a.status == AppointmentStatus.pendiente)
+                IconButton(
+                  tooltip: 'Confirmar',
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 20,
+                    color: AppTheme.successGreen,
+                  ),
+                  onPressed: () => onConfirm(a),
+                ),
               IconButton(
-                tooltip: 'Confirmar',
-                icon: const Icon(Icons.check_circle_outline_rounded,
-                    size: 20, color: AppTheme.successGreen),
-                onPressed: () => onConfirm(a),
+                tooltip: 'Modificar',
+                icon: const Icon(Icons.edit_calendar_outlined, size: 20),
+                onPressed: open ? () => onEdit(a) : null,
               ),
-            IconButton(
-              tooltip: 'Modificar',
-              icon: const Icon(Icons.edit_calendar_outlined, size: 20),
-              onPressed: open ? () => onEdit(a) : null,
-            ),
-            IconButton(
-              tooltip: 'Cancelar',
-              icon: Icon(Icons.event_busy_outlined,
-                  size: 20, color: open ? AppTheme.errorRed : null),
-              onPressed: open ? () => onCancel(a) : null,
-            ),
-          ],
-        )),
+              IconButton(
+                tooltip: 'Cancelar',
+                icon: Icon(
+                  Icons.event_busy_outlined,
+                  size: 20,
+                  color: open ? AppTheme.errorRed : null,
+                ),
+                onPressed: open ? () => onCancel(a) : null,
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

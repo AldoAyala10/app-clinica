@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
 import '../../theme/app_theme.dart';
 import '../../models/appointment.dart';
+import '../../services/google_calendar_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/appointment_card.dart';
 import '../../widgets/patient_dashboard_feedback.dart';
@@ -25,25 +30,170 @@ class PatientAppointmentsTab extends PatientAppointmentsScreen {
 }
 
 class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
-    with PatientAppointmentsLoading<PatientAppointmentsTab> {
+    with
+        PatientAppointmentsLoading<PatientAppointmentsTab>,
+        WidgetsBindingObserver {
   int _selectedTabIndex = 0; // 0: Próximas, 1: Historial
+  bool _calendarOperationInProgress = false;
+  bool _automaticCalendarSyncQueued = false;
+  bool _automaticCalendarSyncPaused = false;
+  bool _automaticCalendarSyncDeclined = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.state.addListener(_scheduleAutomaticCalendarSync);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduleAutomaticCalendarSync();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PatientAppointmentsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state) {
+      oldWidget.state.removeListener(_scheduleAutomaticCalendarSync);
+      widget.state.addListener(_scheduleAutomaticCalendarSync);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.state.removeListener(_scheduleAutomaticCalendarSync);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_automaticCalendarSyncDeclined) {
+      _automaticCalendarSyncPaused = false;
+      _scheduleAutomaticCalendarSync();
+    }
+  }
+
+  void _scheduleAutomaticCalendarSync() {
+    if (!mounted ||
+        widget.appointmentLoader != null ||
+        widget.state.currentRole != UserRole.patient ||
+        !widget.state.appointmentsLoaded ||
+        widget.state.appointmentsOffline ||
+        _automaticCalendarSyncPaused ||
+        _automaticCalendarSyncQueued) {
+      return;
+    }
+    _automaticCalendarSyncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _automaticCalendarSyncQueued = false;
+      if (mounted) unawaited(_syncConfirmedAppointmentsToCalendar());
+    });
+  }
+
+  Future<void> _syncConfirmedAppointmentsToCalendar() async {
+    if (_calendarOperationInProgress || _automaticCalendarSyncPaused) return;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final appointments =
+        widget.state.appointments
+            .where(
+              (appointment) =>
+                  appointment.status == AppointmentStatus.confirmada &&
+                  !appointment.date.isBefore(today) &&
+                  appointment.googleCalendarSyncEnabled &&
+                  (appointment.googleCalendarEventId?.isNotEmpty ?? false) ==
+                      false,
+            )
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+    if (appointments.isEmpty) return;
+
+    _calendarOperationInProgress = true;
+    var syncedCount = 0;
+    try {
+      for (final appointment in appointments) {
+        try {
+          final link = await GoogleCalendarService.instance
+              .createAppointmentEvent(appointment);
+          try {
+            await widget.state.setGoogleCalendarLink(
+              appointment.id,
+              eventId: link.eventId,
+              accountFingerprint: link.accountFingerprint,
+              syncEnabled: true,
+            );
+          } on FirebaseException {
+            try {
+              await GoogleCalendarService.instance.deleteAppointmentEvent(
+                link.eventId,
+                accountFingerprint: link.accountFingerprint,
+              );
+            } on CalendarIntegrationException {
+              throw const CalendarIntegrationException(
+                'Se creó el evento, pero no se pudo guardar su vínculo ni '
+                'eliminarlo. Revisa Google Calendar antes de volver a intentarlo.',
+              );
+            }
+            throw const CalendarIntegrationException(
+              'No se pudo guardar el evento en la app; se eliminó de Google '
+              'Calendar. Inténtalo de nuevo.',
+            );
+          }
+          syncedCount++;
+        } on CalendarIntegrationException catch (error) {
+          _automaticCalendarSyncPaused = true;
+          _automaticCalendarSyncDeclined = error.userCancelled;
+          if (mounted) {
+            _showCalendarMessage(
+              'No se pudo sincronizar automáticamente con Google Calendar: '
+              '${error.message}',
+            );
+          }
+          break;
+        } on FormatException catch (error) {
+          _automaticCalendarSyncPaused = true;
+          if (mounted) {
+            _showCalendarMessage(
+              'No se pudo sincronizar la cita: ${error.message}',
+            );
+          }
+          break;
+        }
+      }
+      if (syncedCount > 0 && mounted) {
+        _showCalendarMessage(
+          syncedCount == 1
+              ? 'La cita confirmada se agregó a Google Calendar.'
+              : '$syncedCount citas confirmadas se agregaron a Google Calendar.',
+        );
+      }
+    } finally {
+      _calendarOperationInProgress = false;
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // AppState ya trae solo las citas de este paciente (por uid).
     final patientAppointments = appointmentSource;
     final today = DateUtils.dateOnly(DateTime.now());
-    final upcoming = patientAppointments
-        .where((a) =>
-            !a.date.isBefore(today) &&
-            (a.status == AppointmentStatus.confirmada ||
-                a.status == AppointmentStatus.pendiente))
-        .toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
+    final upcoming =
+        patientAppointments
+            .where(
+              (a) =>
+                  !a.date.isBefore(today) &&
+                  (a.status == AppointmentStatus.confirmada ||
+                      a.status == AppointmentStatus.pendiente),
+            )
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
     final past = patientAppointments
-        .where((a) =>
-        a.status != AppointmentStatus.cancelada &&
-        (a.status == AppointmentStatus.completada ||
-          a.date.isBefore(today)))
+        .where(
+          (a) =>
+              a.status != AppointmentStatus.cancelada &&
+              (a.status == AppointmentStatus.completada ||
+                  a.date.isBefore(today)),
+        )
         .toList();
     final activeList = _selectedTabIndex == 0 ? upcoming : past;
 
@@ -57,15 +207,29 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             children: [
               // Header matching Figma Screen 9
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Mis Citas',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
-                      letterSpacing: -0.5,
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Mis Citas',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Consulta tus próximas citas y su estado.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   ElevatedButton.icon(
@@ -73,7 +237,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text(
                       'Nueva',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryBlue,
@@ -104,39 +271,45 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 child: Row(
                   children: [
                     Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _selectedTabIndex = 0;
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _selectedTabIndex == 0
-                                ? AppTheme.primaryBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: _selectedTabIndex == 0
-                                ? [
-                                    BoxShadow(
-                                      color: AppTheme.primaryBlue
-                                          .withValues(alpha: 0.3),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 3),
-                                    )
-                                  ]
-                                : [],
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Próximas (${upcoming.length})',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: _selectedTabIndex == 0
-                                    ? Colors.white
-                                    : AppTheme.textSecondary,
+                      child: Semantics(
+                        button: true,
+                        selected: _selectedTabIndex == 0,
+                        label: 'Próximas, ${upcoming.length} citas',
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _selectedTabIndex = 0;
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: _selectedTabIndex == 0
+                                  ? AppTheme.primaryBlue
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: _selectedTabIndex == 0
+                                  ? [
+                                      BoxShadow(
+                                        color: AppTheme.primaryBlue.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : [],
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Próximas (${upcoming.length})',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _selectedTabIndex == 0
+                                      ? Colors.white
+                                      : AppTheme.textSecondary,
+                                ),
                               ),
                             ),
                           ),
@@ -144,39 +317,45 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                       ),
                     ),
                     Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _selectedTabIndex = 1;
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _selectedTabIndex == 1
-                                ? AppTheme.primaryBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: _selectedTabIndex == 1
-                                ? [
-                                    BoxShadow(
-                                      color: AppTheme.primaryBlue
-                                          .withValues(alpha: 0.3),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 3),
-                                    )
-                                  ]
-                                : [],
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Historial (${past.length})',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: _selectedTabIndex == 1
-                                    ? Colors.white
-                                    : AppTheme.textSecondary,
+                      child: Semantics(
+                        button: true,
+                        selected: _selectedTabIndex == 1,
+                        label: 'Historial, ${past.length} citas',
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _selectedTabIndex = 1;
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: _selectedTabIndex == 1
+                                  ? AppTheme.primaryBlue
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: _selectedTabIndex == 1
+                                  ? [
+                                      BoxShadow(
+                                        color: AppTheme.primaryBlue.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : [],
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Historial (${past.length})',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _selectedTabIndex == 1
+                                      ? Colors.white
+                                      : AppTheme.textSecondary,
+                                ),
                               ),
                             ),
                           ),
@@ -200,8 +379,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.wifi_off_rounded,
-                          size: 18, color: AppTheme.warningOrange),
+                      Icon(
+                        Icons.wifi_off_rounded,
+                        size: 18,
+                        color: AppTheme.warningOrange,
+                      ),
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -232,50 +414,50 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                         ),
                       )
                     : patientStatus == PatientViewStatus.error
-                        ? Center(
-                            child: PatientDashboardFeedback(
-                              key: const Key('patient_appointments_error'),
-                              icon: Icons.cloud_off_rounded,
-                              title: 'No pudimos obtener tus citas',
-                              message: 'No se pudo consultar tu agenda. Inténtalo otra vez.',
-                              actionText: 'Reintentar',
-                              onAction: refreshAppointments,
-                            ),
-                          )
-                        : activeList.isEmpty
-                            ? Center(
-                                child: PatientDashboardFeedback(
-                                  key: const Key('patient_appointments_empty'),
-                                  icon: Icons.event_available_rounded,
-                                  title: _selectedTabIndex == 0
-                                      ? 'No tienes citas próximas agendadas'
-                                      : 'No hay citas en tu historial',
-                                  message: _selectedTabIndex == 0
-                                      ? 'Agenda una consulta para empezar.'
-                                      : 'Tus citas completadas aparecerán aquí.',
-                                  actionText: 'Agendar cita',
-                                  onAction: widget.onBookNew,
-                                ),
-                              )
-                            : ListView.builder(
-                                itemCount: activeList.length,
-                                itemBuilder: (context, index) {
-                                  final source = activeList[index];
-                                  final appointment = _selectedTabIndex == 1 &&
-                                          source.status !=
-                                              AppointmentStatus.completada
-                                      ? source.copyWith(
-                                          status: AppointmentStatus.completada,
-                                        )
-                                      : source;
-                                  return AppointmentCard(
-                                    appointment: appointment,
-                                    isDoctorView: false,
-                                    onTap: () => _showAppointmentDetails(
-                                        context, appointment),
-                                  );
-                                },
-                              ),
+                    ? Center(
+                        child: PatientDashboardFeedback(
+                          key: const Key('patient_appointments_error'),
+                          icon: Icons.cloud_off_rounded,
+                          title: 'No pudimos obtener tus citas',
+                          message: 'No se pudo consultar tu agenda. Inténtalo otra vez.',
+                          actionText: 'Reintentar',
+                          onAction: refreshAppointments,
+                        ),
+                      )
+                    : activeList.isEmpty
+                    ? Center(
+                        child: PatientDashboardFeedback(
+                          key: const Key('patient_appointments_empty'),
+                          icon: Icons.event_available_rounded,
+                          title: _selectedTabIndex == 0
+                              ? 'No tienes citas próximas agendadas'
+                              : 'No hay citas en tu historial',
+                          message: _selectedTabIndex == 0
+                              ? 'Agenda una consulta para empezar.'
+                              : 'Tus citas completadas aparecerán aquí.',
+                          actionText: 'Agendar cita',
+                          onAction: widget.onBookNew,
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: activeList.length,
+                        itemBuilder: (context, index) {
+                          final source = activeList[index];
+                          final appointment =
+                              _selectedTabIndex == 1 &&
+                                  source.status != AppointmentStatus.completada
+                              ? source.copyWith(
+                                  status: AppointmentStatus.completada,
+                                )
+                              : source;
+                          return AppointmentCard(
+                            appointment: appointment,
+                            isDoctorView: false,
+                            onTap: () =>
+                                _showAppointmentDetails(context, appointment),
+                          );
+                        },
+                      ),
               ),
             ],
           ),
@@ -286,9 +468,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
 
   void _showAppointmentDetails(BuildContext context, Appointment app) {
     final today = DateUtils.dateOnly(DateTime.now());
-    final canModify = !app.date.isBefore(today) &&
-      (app.status == AppointmentStatus.confirmada ||
-        app.status == AppointmentStatus.pendiente);
+    final canModify =
+        !app.date.isBefore(today) &&
+        (app.status == AppointmentStatus.confirmada ||
+            app.status == AppointmentStatus.pendiente);
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -384,6 +567,36 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 ),
               ],
               const SizedBox(height: 24),
+              if (canModify ||
+                  (app.googleCalendarEventId?.isNotEmpty ?? false)) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const Key('google_calendar_action'),
+                    onPressed: _calendarOperationInProgress
+                        ? null
+                        : () {
+                            final eventId = app.googleCalendarEventId;
+                            if (eventId != null && eventId.isNotEmpty) {
+                              _removeFromCalendar(app, eventId, context);
+                            } else {
+                              _addToCalendar(app, context);
+                            }
+                          },
+                    icon: Icon(
+                      app.googleCalendarEventId?.isNotEmpty ?? false
+                          ? Icons.event_busy_outlined
+                          : Icons.add_to_queue_rounded,
+                    ),
+                    label: Text(
+                      app.googleCalendarEventId?.isNotEmpty ?? false
+                          ? 'Quitar de Google Calendar'
+                          : 'Añadir a Google Calendar',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               if (canModify) ...[
                 Row(
                   children: [
@@ -430,16 +643,140 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
     );
   }
 
+  Future<void> _addToCalendar(
+    Appointment appointment,
+    BuildContext sheetContext,
+  ) async {
+    if (_calendarOperationInProgress) return;
+    _calendarOperationInProgress = true;
+    var added = false;
+    _showCalendarMessage('Conectando con Google Calendar...');
+    try {
+      final eventLink = await GoogleCalendarService.instance
+          .createAppointmentEvent(appointment);
+      try {
+        await widget.state.setGoogleCalendarLink(
+          appointment.id,
+          eventId: eventLink.eventId,
+          accountFingerprint: eventLink.accountFingerprint,
+          syncEnabled: true,
+        );
+      } on FirebaseException {
+        var message =
+            'No se pudo vincular la cita en la app; el evento '
+            'podría seguir en Google Calendar.';
+        try {
+          await GoogleCalendarService.instance.deleteAppointmentEvent(
+            eventLink.eventId,
+            accountFingerprint: eventLink.accountFingerprint,
+          );
+          message =
+              'No se pudo guardar el vínculo de la cita; el evento se '
+              'eliminó de Google Calendar. Inténtalo otra vez.';
+        } on CalendarIntegrationException {
+          message =
+              'No se pudo guardar el vínculo de la cita ni eliminar el '
+              'evento. Revisa Google Calendar antes de volver a intentarlo.';
+        }
+        if (mounted) _showCalendarMessage(message);
+        return;
+      }
+      added = true;
+      _automaticCalendarSyncPaused = false;
+      _automaticCalendarSyncDeclined = false;
+      if (!mounted) return;
+      if (sheetContext.mounted) Navigator.pop(sheetContext);
+      _showCalendarMessage('La cita se agregó a Google Calendar.');
+    } on CalendarIntegrationException catch (error) {
+      if (mounted) _showCalendarMessage(error.message);
+    } on FormatException catch (error) {
+      if (mounted) _showCalendarMessage(error.message.toString());
+    } finally {
+      _calendarOperationInProgress = false;
+      if (mounted) {
+        setState(() {});
+        if (added) _scheduleAutomaticCalendarSync();
+      }
+    }
+  }
+
+  Future<void> _removeFromCalendar(
+    Appointment appointment,
+    String eventId,
+    BuildContext sheetContext,
+  ) async {
+    if (_calendarOperationInProgress) return;
+    _calendarOperationInProgress = true;
+    _showCalendarMessage('Quitando evento de Google Calendar...');
+    try {
+      final accountFingerprint =
+          appointment.googleCalendarAccountFingerprint ?? '';
+      await GoogleCalendarService.instance.deleteAppointmentEvent(
+        eventId,
+        accountFingerprint: accountFingerprint,
+      );
+      await widget.state.setGoogleCalendarLink(
+        appointment.id,
+        eventId: '',
+        accountFingerprint: accountFingerprint,
+        syncEnabled: false,
+      );
+      if (!mounted) return;
+      if (sheetContext.mounted) Navigator.pop(sheetContext);
+      _showCalendarMessage('Se quitó la cita de Google Calendar.');
+    } on CalendarIntegrationException catch (error) {
+      if (mounted) _showCalendarMessage(error.message);
+    } on FirebaseException {
+      if (mounted) {
+        _showCalendarMessage(
+          'El evento se eliminó de Google Calendar, pero no se pudo actualizar '
+          'la cita en la app.',
+        );
+      }
+    } finally {
+      _calendarOperationInProgress = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _showCalendarMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _cancelAppointment(Appointment appointment) async {
     try {
       await widget.state.updateAppointmentStatus(
         appointment.id,
         AppointmentStatus.cancelada,
       );
+      var message = 'La cita se canceló correctamente.';
+      final eventId = appointment.googleCalendarEventId;
+      if (eventId != null && eventId.isNotEmpty) {
+        try {
+          final accountFingerprint =
+              appointment.googleCalendarAccountFingerprint ?? '';
+          await GoogleCalendarService.instance.deleteAppointmentEvent(
+            eventId,
+            accountFingerprint: accountFingerprint,
+          );
+          await widget.state.setGoogleCalendarLink(
+            appointment.id,
+            eventId: '',
+            accountFingerprint: accountFingerprint,
+          );
+        } on CalendarIntegrationException catch (error) {
+          message =
+              'La cita se canceló, pero no se pudo quitar de Google '
+              'Calendar: ${error.message}';
+        } on FirebaseException {
+          message =
+              'La cita se canceló y el evento se eliminó, pero no se '
+              'pudo actualizar su vínculo en la app.';
+        }
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La cita se canceló correctamente.')),
-      );
+      _showCalendarMessage(message);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -474,10 +811,12 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       builder: (dialogContext) => SimpleDialog(
         title: const Text('Selecciona un horario'),
         children: times
-            .map((value) => SimpleDialogOption(
-                  onPressed: () => Navigator.pop(dialogContext, value),
-                  child: Text(value),
-                ))
+            .map(
+              (value) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, value),
+                child: Text(value),
+              ),
+            )
             .toList(),
       ),
     );
@@ -489,18 +828,33 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
         date: date,
         time: time,
       );
+      var message = 'La cita se reprogramó correctamente.';
+      final eventId = appointment.googleCalendarEventId;
+      if (eventId != null && eventId.isNotEmpty) {
+        try {
+          await GoogleCalendarService.instance.updateAppointmentEvent(
+            eventId,
+            appointment,
+            date: date,
+            time: time,
+            accountFingerprint:
+                appointment.googleCalendarAccountFingerprint ?? '',
+          );
+        } on CalendarIntegrationException catch (error) {
+          message =
+              'La cita se reprogramó, pero Google Calendar no se pudo '
+              'actualizar: ${error.message}';
+        }
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La cita se reprogramó correctamente.')),
-      );
+      _showCalendarMessage(message);
     } catch (error) {
       if (!mounted) return;
       final message = error is StateError
           ? error.message.toString()
           : 'No se pudo reprogramar la cita. Intenta de nuevo.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 }

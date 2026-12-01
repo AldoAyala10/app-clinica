@@ -152,7 +152,7 @@ class _TurnDetails extends StatelessWidget {
               const Text(
                 'TU NÚMERO',
                 style: TextStyle(
-                  color: Colors.white70,
+                  color: Colors.white,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
@@ -190,7 +190,7 @@ class _TurnDetails extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 'Turno actual: ${currentNumber == null ? '—' : '#$currentNumber'}',
-                style: const TextStyle(color: Colors.white70),
+                style: const TextStyle(color: Colors.white),
               ),
             ],
           ),

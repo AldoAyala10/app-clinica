@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../models/appointment.dart';
 import '../theme/app_theme.dart';
 
@@ -28,10 +29,7 @@ class AppointmentCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
         boxShadow: AppTheme.softShadow,
-        border: Border.all(
-          color: Colors.grey.shade100,
-          width: 1,
-        ),
+        border: Border.all(color: Colors.grey.shade100, width: 1),
       ),
       child: Material(
         color: Colors.transparent,
@@ -133,7 +131,7 @@ class AppointmentCard extends StatelessWidget {
                           Icon(
                             Icons.access_time_rounded,
                             size: 14,
-                            color: Colors.grey.shade400,
+                            color: AppTheme.textSecondary,
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -141,14 +139,14 @@ class AppointmentCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: Colors.grey.shade600,
+                              color: AppTheme.textPrimary,
                             ),
                           ),
                           const SizedBox(width: 12),
                           Icon(
                             Icons.calendar_today_rounded,
                             size: 13,
-                            color: Colors.grey.shade400,
+                            color: AppTheme.textSecondary,
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -156,7 +154,7 @@ class AppointmentCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: Colors.grey.shade600,
+                              color: AppTheme.textPrimary,
                             ),
                           ),
                         ],
@@ -168,7 +166,7 @@ class AppointmentCard extends StatelessWidget {
                             Icon(
                               Icons.meeting_room_outlined,
                               size: 14,
-                              color: Colors.grey.shade400,
+                              color: AppTheme.textSecondary,
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -176,7 +174,7 @@ class AppointmentCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: Colors.grey.shade600,
+                                color: AppTheme.textPrimary,
                               ),
                             ),
                           ],

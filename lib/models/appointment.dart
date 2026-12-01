@@ -23,13 +23,13 @@ enum AppointmentStatus {
   Color get color {
     switch (this) {
       case AppointmentStatus.confirmada:
-        return const Color(0xFF10B981);
+        return const Color(0xFF047857);
       case AppointmentStatus.pendiente:
-        return const Color(0xFFF59E0B);
+        return const Color(0xFF92400E);
       case AppointmentStatus.completada:
-        return const Color(0xFF0066FF);
+        return const Color(0xFF1D4ED8);
       case AppointmentStatus.cancelada:
-        return const Color(0xFFEF4444);
+        return const Color(0xFFB91C1C);
     }
   }
 
@@ -56,6 +56,9 @@ class Appointment {
 
   /// Id de la ficha en `patients` (para pacientes sin cuenta en la app).
   final String? patientRecordId;
+  final String? googleCalendarEventId;
+  final String? googleCalendarAccountFingerprint;
+  final bool googleCalendarSyncEnabled;
   final String patientName;
   final String doctorName;
 
@@ -73,6 +76,9 @@ class Appointment {
     this.patientId,
     this.doctorId,
     this.patientRecordId,
+    this.googleCalendarEventId,
+    this.googleCalendarAccountFingerprint,
+    this.googleCalendarSyncEnabled = true,
     required this.patientName,
     required this.doctorName,
     this.office = '',
@@ -89,6 +95,9 @@ class Appointment {
     patientId: patientId,
     doctorId: doctorId,
     patientRecordId: patientRecordId,
+    googleCalendarEventId: googleCalendarEventId,
+    googleCalendarAccountFingerprint: googleCalendarAccountFingerprint,
+    googleCalendarSyncEnabled: googleCalendarSyncEnabled,
     patientName: patientName,
     doctorName: doctorName,
     office: office,
@@ -107,6 +116,11 @@ class Appointment {
       patientId: d['patientId'] as String?,
       doctorId: d['doctorId'] as String?,
       patientRecordId: d['patientRecordId'] as String?,
+      googleCalendarEventId: d['googleCalendarEventId'] as String?,
+      googleCalendarAccountFingerprint:
+          d['googleCalendarAccountFingerprint'] as String?,
+      googleCalendarSyncEnabled:
+          d['googleCalendarSyncEnabled'] as bool? ?? true,
       patientName: d['patientName'] ?? '',
       doctorName: d['doctorName'] ?? '',
       office: d['office'] ?? '',
@@ -125,6 +139,9 @@ class Appointment {
     'patientId': patientId,
     'doctorId': doctorId,
     'patientName': patientName,
+    'googleCalendarEventId': googleCalendarEventId,
+    'googleCalendarAccountFingerprint': googleCalendarAccountFingerprint,
+    'googleCalendarSyncEnabled': googleCalendarSyncEnabled,
     'doctorName': doctorName,
     'office': office,
     'specialty': specialty,

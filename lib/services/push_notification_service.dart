@@ -93,6 +93,14 @@ class PushNotificationService {
             importance: Importance.max,
           ),
         );
+        await androidNotifications?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'appointment_alerts',
+            'Alertas de citas',
+            description: 'Confirmaciones, retrasos y recordatorios de citas',
+            importance: Importance.max,
+          ),
+        );
         await androidNotifications?.requestNotificationsPermission();
       } else {
         String? apnsToken;
@@ -164,20 +172,28 @@ class PushNotificationService {
   Future<void> _showForegroundNotification(RemoteMessage message) async {
     final notification = message.notification;
     if (notification == null) return;
+    final messageType = message.data['type'];
+    final isAppointmentAlert =
+        messageType is String && messageType.startsWith('appointment_');
+    final channelId = isAppointmentAlert
+        ? 'appointment_alerts'
+        : 'queue_alerts';
     await _localNotifications.show(
       id: message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch,
       title: notification.title ?? 'Clínica Dental',
       body: notification.body ?? '',
-      notificationDetails: const NotificationDetails(
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
-          'queue_alerts',
-          'Alertas de turnos',
-          channelDescription: 'Avisos sobre el avance de tu turno',
+          channelId,
+          isAppointmentAlert ? 'Alertas de citas' : 'Alertas de turnos',
+          channelDescription: isAppointmentAlert
+              ? 'Confirmaciones, retrasos y recordatorios de citas'
+              : 'Avisos sobre el avance de tu turno',
           importance: Importance.max,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
         ),
-        iOS: DarwinNotificationDetails(
+        iOS: const DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,

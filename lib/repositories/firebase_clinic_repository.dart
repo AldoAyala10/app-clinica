@@ -84,8 +84,7 @@ class FirebaseClinicRepository {
       final ticketSnapshot = await transaction.get(ticket);
       final boardSnapshot = await transaction.get(board);
       if (ticketSnapshot.exists) {
-        if (patientId != null &&
-            ticketSnapshot.data()?['patientId'] == null) {
+        if (patientId != null && ticketSnapshot.data()?['patientId'] == null) {
           transaction.update(ticket, {'patientId': patientId});
         }
         return QueueTicket.fromDoc(ticketSnapshot);
@@ -335,6 +334,19 @@ class FirebaseClinicRepository {
       if (slotId != null) batch.delete(_slots.doc(slotId));
     }
     await batch.commit();
+  }
+
+  Future<void> setGoogleCalendarLink(
+    String id, {
+    required String eventId,
+    required String accountFingerprint,
+    bool syncEnabled = true,
+  }) async {
+    await _appointments.doc(id).update({
+      'googleCalendarEventId': eventId,
+      'googleCalendarAccountFingerprint': accountFingerprint,
+      'googleCalendarSyncEnabled': syncEnabled,
+    });
   }
 
   Future<void> rescheduleAppointment({

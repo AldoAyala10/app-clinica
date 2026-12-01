@@ -49,8 +49,8 @@ service cloud.firestore {
     }
 
     // Citas: el doctor y el personal ven y editan todas; el paciente solo
-    // las suyas, las crea como "pendiente" y solo puede cancelarlas o
-    // reprogramarlas.
+    // las suyas, las crea como "pendiente", puede cancelarlas/reprogramarlas y
+    // mantener el vínculo de su evento privado de Google Calendar.
     match /appointments/{id} {
       allow read: if isDoctor() || isStaff()
                   || (signedIn() && resource.data.patientId == request.auth.uid);
@@ -58,8 +58,25 @@ service cloud.firestore {
                     || (signedIn() && request.resource.data.patientId == request.auth.uid
                         && request.resource.data.status == 'pendiente');
       allow update: if isDoctor() || isStaff()
-                    || (signedIn() && resource.data.patientId == request.auth.uid
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+              || (signedIn()
+                && resource.data.patientId == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly([
+                    'googleCalendarEventId',
+                    'googleCalendarAccountFingerprint',
+                    'googleCalendarSyncEnabled'
+                  ])
+                && request.resource.data.googleCalendarEventId is string
+                && request.resource.data.googleCalendarEventId.size() <= 1024
+                && request.resource.data.googleCalendarAccountFingerprint
+                  is string
+                && request.resource.data.googleCalendarAccountFingerprint
+                  .size() == 64
+                && request.resource.data.googleCalendarSyncEnabled is bool)
+              || (signedIn()
+                && resource.data.patientId == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status'])
                 && request.resource.data.status == 'cancelada')
               || (signedIn() && resource.data.patientId == request.auth.uid
                 && resource.data.status in ['pendiente', 'confirmada']

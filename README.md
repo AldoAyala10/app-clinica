@@ -80,6 +80,15 @@ dispositivo; en iOS también configurar una clave APNs en Firebase y habilitar
 Push Notifications para el identificador de la app en Apple Developer y Xcode,
 con perfiles de firma que incluyan el entitlement `aps-environment`.
 
+Las Cloud Functions también notifican al paciente cuando una cita pasa a
+confirmada y envían un recordatorio dos horas antes (en la zona
+`America/Mexico_City`). En el panel, recepción puede elegir un odontólogo en
+**Citas** y el odontólogo lo tiene preseleccionado en **Turnos**; **Notificar
+retraso** avisa a los pacientes con cita pendiente o confirmada que aún no
+inicia ese día. Para evitar envíos repetidos, el backend registra un único
+aviso de retraso diario por odontólogo. Solo llegan push a cuentas con token
+FCM activo en el dispositivo.
+
 Después de publicar los índices, reglas y backend en el proyecto Firebase:
 
 ```sh
@@ -87,6 +96,11 @@ npm --prefix functions install
 npm --prefix functions test
 firebase deploy --only firestore:rules,firestore:indexes,functions
 ```
+
+Las Cloud Functions de segunda generación y el programador de recordatorios
+requieren que el proyecto Firebase tenga habilitado el plan Blaze con una
+cuenta de facturación. En Spark se pueden compilar y probar localmente, pero
+no se activan en producción hasta completar ese requisito.
 
 La recepción real de notificaciones en primer plano, segundo plano y con la
 app cerrada debe verificarse en dispositivos Android/iOS con permisos y
@@ -105,6 +119,55 @@ En la app móvil, el paciente encuentra su **carnet digital con QR** en
 `clinica-dental:paciente:{id}`; recepción puede pegar ese texto o el ID en el
 buscador de Pacientes del panel. **Mis Citas** (US06) muestra fecha, hora,
 odontólogo y consultorio, y avisa cuando no hay red y muestra la copia guardada.
+
+### Google Calendar (API de terceros)
+
+Al confirmarse una cita, **Mis Citas** la sincroniza automáticamente con el
+calendario principal de Google; la primera vez solicita autorización OAuth.
+El evento incluye fecha, hora, odontólogo, consultorio y los recordatorios
+predeterminados del calendario. La app del teléfono lo mostrará si esa cuenta
+Google está sincronizada con el dispositivo. Si se rechaza el permiso o falla
+la conexión, la cita sigue funcionando y se puede usar la acción manual en el
+detalle de la cita. El paciente también puede quitar el evento desde allí.
+Al quitarlo, se desactiva la sincronización automática de esa cita; volver a
+agregarlo manualmente reactiva la sincronización.
+La app limita el acceso a
+`calendar.events.owned` (eventos de calendarios propiedad de esa cuenta). El
+evento se actualiza al reprogramar y se elimina al cancelar la cita; el ID
+remoto y una huella SHA-256 de la cuenta quedan ligados a la cita del paciente
+en Firestore para impedir editar/eliminar el evento desde otra cuenta. No se
+almacenan tokens ni el correo Google. El evento no incluye nombre del paciente,
+motivo, tratamiento ni notas clínicas. La autorización se solicita en el
+dispositivo del paciente; si la cita se confirma mientras la app está cerrada,
+la sincronización se completa al abrir la app y aceptar el permiso.
+
+Para habilitarlo en un proyecto Firebase/Google Cloud:
+
+1. Habilita **Google Calendar API** en Google Cloud Console.
+2. Configura la pantalla de consentimiento OAuth y agrega los correos de prueba
+   mientras la publicación siga en modo de pruebas.
+3. En Google Auth Platform, crea un cliente OAuth Android para el paquete
+   `com.labstock.app_clinica` con la huella SHA-1 de depuración; agrega otra
+   huella/cliente para la firma de producción cuando corresponda. Crea también
+   un cliente OAuth web, necesario para que Google Sign-In obtenga el acceso a
+   Calendar. Esto es independiente del proveedor de autenticación de Firebase:
+   la app puede seguir usando correo y contraseña.
+4. Incluye ambos IDs en `android/app/google-services.json`: Android como
+   `client_type: 1` y web como `client_type: 3`. Comprueba que Gradle genere
+   `default_web_client_id` con el ID web. No agregues secretos OAuth ni tokens
+   al repositorio.
+5. Instala/ejecuta la app en Android, agenda una cita como paciente y
+   confírmala desde el panel. Concede el permiso solicitado y comprueba el
+   evento y su recordatorio predeterminado en el calendario de la cuenta
+   elegida. Prueba también quitarlo, reprogramar y cancelar una cita.
+6. Despliega las reglas de Firestore que autorizan el vínculo privado y la
+   preferencia de sincronización de cada evento:
+   `firebase deploy --only firestore:rules`.
+
+Sin clientes OAuth válidos, API habilitada y consentimiento concedido, la
+integración devuelve un error visible; las citas y el resto de Firebase siguen
+funcionando. Antes de liberar públicamente, configura/verifica el consentimiento
+OAuth para el alcance Calendar en Google Cloud.
 
 ## Ejecutar y comprobar
 

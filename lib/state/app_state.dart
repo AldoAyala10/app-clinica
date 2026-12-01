@@ -333,6 +333,20 @@ class AppState extends ChangeNotifier {
     return _repository.updateAppointmentStatus(id, newStatus);
   }
 
+  Future<void> setGoogleCalendarLink(
+    String appointmentId, {
+    required String eventId,
+    required String accountFingerprint,
+    bool syncEnabled = true,
+  }) {
+    return _repository.setGoogleCalendarLink(
+      appointmentId,
+      eventId: eventId,
+      accountFingerprint: accountFingerprint,
+      syncEnabled: syncEnabled,
+    );
+  }
+
   Future<void> rescheduleAppointment({
     required Appointment appointment,
     required DateTime date,

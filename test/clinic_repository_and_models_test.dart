@@ -17,10 +17,10 @@ void main() {
       expect(AppointmentStatus.completada.label, 'Completada');
       expect(AppointmentStatus.cancelada.label, 'Cancelada');
 
-      expect(AppointmentStatus.confirmada.color, const Color(0xFF10B981));
-      expect(AppointmentStatus.pendiente.color, const Color(0xFFF59E0B));
-      expect(AppointmentStatus.completada.color, const Color(0xFF0066FF));
-      expect(AppointmentStatus.cancelada.color, const Color(0xFFEF4444));
+      expect(AppointmentStatus.confirmada.color, const Color(0xFF047857));
+      expect(AppointmentStatus.pendiente.color, const Color(0xFF92400E));
+      expect(AppointmentStatus.completada.color, const Color(0xFF1D4ED8));
+      expect(AppointmentStatus.cancelada.color, const Color(0xFFB91C1C));
 
       expect(AppointmentStatus.confirmada.bgLight, const Color(0xFFE6F9F0));
       expect(AppointmentStatus.pendiente.bgLight, const Color(0xFFFEF3C7));
@@ -45,7 +45,9 @@ void main() {
       );
 
       // // ACT
-      final updated = appointment.copyWith(status: AppointmentStatus.confirmada);
+      final updated = appointment.copyWith(
+        status: AppointmentStatus.confirmada,
+      );
       final map = updated.toMap();
 
       // // ASSERT
@@ -56,35 +58,41 @@ void main() {
       expect(map['time'], '10:30 AM');
       expect(map['doctorId'], 'doc-1');
       expect(map['patientId'], 'pac-1');
+      expect(map['googleCalendarSyncEnabled'], isTrue);
     });
 
-    test('Appointment.fromDoc deserializa correctamente desde Firestore', () async {
-      // // ARRANGE
-      final db = FakeFirebaseFirestore();
-      final date = DateTime(2026, 12, 1, 9, 0);
-      final ref = await db.collection('appointments').add({
-        'patientId': 'p-99',
-        'doctorId': 'd-99',
-        'patientName': 'Laura Ríos',
-        'doctorName': 'Dr. Carlos Sandoval',
-        'specialty': 'Limpieza',
-        'date': Timestamp.fromDate(date),
-        'time': '09:00 AM',
-        'status': 'completada',
-        'notes': 'Todo en orden',
-        'avatarColor': 0xFF0066FF,
-      });
+    test(
+      'Appointment.fromDoc deserializa correctamente desde Firestore',
+      () async {
+        // // ARRANGE
+        final db = FakeFirebaseFirestore();
+        final date = DateTime(2026, 12, 1, 9, 0);
+        final ref = await db.collection('appointments').add({
+          'patientId': 'p-99',
+          'doctorId': 'd-99',
+          'patientName': 'Laura Ríos',
+          'doctorName': 'Dr. Carlos Sandoval',
+          'specialty': 'Limpieza',
+          'date': Timestamp.fromDate(date),
+          'time': '09:00 AM',
+          'status': 'completada',
+          'googleCalendarSyncEnabled': false,
+          'notes': 'Todo en orden',
+          'avatarColor': 0xFF0066FF,
+        });
 
-      // // ACT
-      final snapshot = await ref.get();
-      final appointment = Appointment.fromDoc(snapshot);
+        // // ACT
+        final snapshot = await ref.get();
+        final appointment = Appointment.fromDoc(snapshot);
 
-      // // ASSERT
-      expect(appointment.id, ref.id);
-      expect(appointment.patientName, 'Laura Ríos');
-      expect(appointment.status, AppointmentStatus.completada);
-      expect(appointment.time, '09:00 AM');
-    });
+        // // ASSERT
+        expect(appointment.id, ref.id);
+        expect(appointment.patientName, 'Laura Ríos');
+        expect(appointment.status, AppointmentStatus.completada);
+        expect(appointment.time, '09:00 AM');
+        expect(appointment.googleCalendarSyncEnabled, isFalse);
+      },
+    );
   });
 
   group('FirebaseClinicRepository Pruebas Unitarias', () {
@@ -99,7 +107,7 @@ void main() {
     test('slotId genera el identificador normalizado', () {
       // // ARRANGE
       final date = DateTime(2026, 10, 25);
-      
+
       // // ACT
       final id = FirebaseClinicRepository.slotId('doc-1', date, '10:30 AM');
 
@@ -182,28 +190,73 @@ void main() {
       expect(docs.length, 2);
     });
 
-    test('updateAppointmentStatus actualiza estado y elimina slot si es cancelada', () async {
-      // // ARRANGE
-      const doctorId = 'doc-77';
-      final date = DateTime(2026, 11, 5);
-      const time = '02:00 PM';
-      final slotKey = FirebaseClinicRepository.slotId(doctorId, date, time);
-      await db.collection('slots').doc(slotKey).set({'patientId': 'p-1'});
-      
-      final appRef = await db.collection('appointments').add({
-        'status': 'pendiente',
-        'slotId': slotKey,
+    test(
+      'updateAppointmentStatus actualiza estado y elimina slot si es cancelada',
+      () async {
+        // // ARRANGE
+        const doctorId = 'doc-77';
+        final date = DateTime(2026, 11, 5);
+        const time = '02:00 PM';
+        final slotKey = FirebaseClinicRepository.slotId(doctorId, date, time);
+        await db.collection('slots').doc(slotKey).set({'patientId': 'p-1'});
+
+        final appRef = await db.collection('appointments').add({
+          'status': 'pendiente',
+          'slotId': slotKey,
+        });
+
+        // // ACT (Confirmar primero)
+        await repo.updateAppointmentStatus(
+          appRef.id,
+          AppointmentStatus.confirmada,
+        );
+        expect((await appRef.get()).data()?['status'], 'confirmada');
+        expect(
+          (await db.collection('slots').doc(slotKey).get()).exists,
+          isTrue,
+        );
+
+        // // ACT (Cancelar después -> debe liberar el slot)
+        await repo.updateAppointmentStatus(
+          appRef.id,
+          AppointmentStatus.cancelada,
+        );
+        expect((await appRef.get()).data()?['status'], 'cancelada');
+        expect(
+          (await db.collection('slots').doc(slotKey).get()).exists,
+          isFalse,
+        );
+      },
+    );
+
+    test('setGoogleCalendarEventId guarda el vínculo en la cita', () async {
+      final appointment = await db.collection('appointments').add({
+        'patientId': 'patient-1',
+        'googleCalendarEventId': null,
+        'googleCalendarAccountFingerprint': null,
       });
 
-      // // ACT (Confirmar primero)
-      await repo.updateAppointmentStatus(appRef.id, AppointmentStatus.confirmada);
-      expect((await appRef.get()).data()?['status'], 'confirmada');
-      expect((await db.collection('slots').doc(slotKey).get()).exists, isTrue);
+      final fingerprint = List.filled(64, 'a').join();
+      await repo.setGoogleCalendarLink(
+        appointment.id,
+        eventId: 'calendar-event-1',
+        accountFingerprint: fingerprint,
+      );
 
-      // // ACT (Cancelar después -> debe liberar el slot)
-      await repo.updateAppointmentStatus(appRef.id, AppointmentStatus.cancelada);
-      expect((await appRef.get()).data()?['status'], 'cancelada');
-      expect((await db.collection('slots').doc(slotKey).get()).exists, isFalse);
+      final saved = (await appointment.get()).data()!;
+      expect(saved['googleCalendarEventId'], 'calendar-event-1');
+      expect(saved['googleCalendarAccountFingerprint'], fingerprint);
+      expect(saved['googleCalendarSyncEnabled'], isTrue);
+
+      await repo.setGoogleCalendarLink(
+        appointment.id,
+        eventId: '',
+        accountFingerprint: fingerprint,
+        syncEnabled: false,
+      );
+      final removed = (await appointment.get()).data()!;
+      expect(removed['googleCalendarEventId'], '');
+      expect(removed['googleCalendarSyncEnabled'], isFalse);
     });
 
     test('addPatient y updateStock persisten modificaciones', () async {
@@ -225,7 +278,9 @@ void main() {
       expect(patients.first.data()['name'], 'Elena Ramos');
 
       // // ACT updateStock
-      final itemRef = await db.collection('inventory').add({'currentStock': 25});
+      final itemRef = await db.collection('inventory').add({
+        'currentStock': 25,
+      });
       await repo.updateStock(itemRef.id, 80);
       expect((await itemRef.get()).data()?['currentStock'], 80);
     });
@@ -239,9 +294,18 @@ void main() {
 
       // // ASSERT
       expect(userStream, isA<Stream<DocumentSnapshot<Map<String, dynamic>>>>());
-      expect(appointmentsStream, isA<Stream<QuerySnapshot<Map<String, dynamic>>>>());
-      expect(patientsStream, isA<Stream<QuerySnapshot<Map<String, dynamic>>>>());
-      expect(inventoryStream, isA<Stream<QuerySnapshot<Map<String, dynamic>>>>());
+      expect(
+        appointmentsStream,
+        isA<Stream<QuerySnapshot<Map<String, dynamic>>>>(),
+      );
+      expect(
+        patientsStream,
+        isA<Stream<QuerySnapshot<Map<String, dynamic>>>>(),
+      );
+      expect(
+        inventoryStream,
+        isA<Stream<QuerySnapshot<Map<String, dynamic>>>>(),
+      );
     });
   });
 }
